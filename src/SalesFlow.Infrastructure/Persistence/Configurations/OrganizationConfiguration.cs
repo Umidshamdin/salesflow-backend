@@ -10,6 +10,7 @@ internal sealed class OrganizationConfiguration : IEntityTypeConfiguration<Organ
     {
         builder.ToTable("Organizations");
         EntityConfiguration.ConfigureTenantEntity(builder);
+        builder.Property(x => x.DefaultCurrency).HasMaxLength(3).HasDefaultValue("AZN").IsRequired();
         builder.Property(x => x.LegalName).HasMaxLength(200).IsRequired();
         builder.Property(x => x.CountryCode).HasMaxLength(2);
         builder.Property(x => x.WebsiteUrl).HasMaxLength(500);

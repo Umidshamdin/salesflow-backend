@@ -9,9 +9,9 @@ public static class CommercialMath
     public static decimal Round(decimal amount) => decimal.Round(amount, 2, MidpointRounding.AwayFromZero);
     public static (decimal Net, decimal Tax, decimal Total) Calculate(decimal quantity, decimal unitPrice, decimal discountPercent, decimal taxPercent)
     {
-        if (quantity <= 0 || quantity > 1_000_000) throw new DomainException("Quantity must be between 0 and 1,000,000.");
+        if (quantity <= 0 || quantity > 1_000_000 || quantity != decimal.Round(quantity, 3)) throw new DomainException("Quantity must be between 0 and 1,000,000.");
         if (unitPrice < 0 || unitPrice > 1_000_000_000) throw new DomainException("Invalid unit price.");
-        if (discountPercent is < 0 or > 100 || taxPercent is < 0 or > 100) throw new DomainException("Discount and tax must be 0–100 percent.");
+        if (discountPercent is < 0 or > 100 || taxPercent is < 0 or > 100 || discountPercent != decimal.Round(discountPercent, 2) || taxPercent != decimal.Round(taxPercent, 2)) throw new DomainException("Discount and tax must be 0–100 percent.");
         var net = Round(quantity * unitPrice * (100 - discountPercent) / 100m);
         var tax = Round(net * taxPercent / 100m);
         return (net, tax, net + tax);
@@ -70,6 +70,8 @@ public sealed class SalesQuote : TenantEntity
     public decimal NetAmount { get; private set; }
     public decimal TaxAmount { get; private set; }
     public decimal TotalAmount => NetAmount + TaxAmount;
+    public Guid Version { get; private set; } = Guid.NewGuid();
+    private void MarkChanged() { Version = Guid.NewGuid(); Touch(); }
     private SalesQuote() { }
     public SalesQuote(Guid tenantId, Guid dealId, Guid customerId, string number, string currency, DateOnly validUntil) : base(tenantId)
     {
@@ -90,27 +92,27 @@ public sealed class SalesQuote : TenantEntity
             throw new DomainException("Invalid quote amounts.");
         NetAmount += netAmount;
         TaxAmount += taxAmount;
-        Touch();
+        MarkChanged();
     }
     public void Send()
     {
         if (Status != QuoteStatus.Draft || TotalAmount <= 0) throw new DomainException("Only a non-empty draft quote can be sent.");
         if (ValidUntil < DateOnly.FromDateTime(DateTime.Now)) throw new DomainException("Quote has expired.");
         Status = QuoteStatus.Sent;
-        Touch();
+        MarkChanged();
     }
     public void Accept()
     {
         if (Status != QuoteStatus.Sent) throw new DomainException("Only sent quotes can be accepted.");
         if (ValidUntil < DateOnly.FromDateTime(DateTime.Now)) throw new DomainException("Quote has expired.");
         Status = QuoteStatus.Accepted;
-        Touch();
+        MarkChanged();
     }
     public void Reject()
     {
         if (Status != QuoteStatus.Sent) throw new DomainException("Only sent quotes can be rejected.");
         Status = QuoteStatus.Rejected;
-        Touch();
+        MarkChanged();
     }
 }
 
@@ -193,7 +195,7 @@ public sealed class SalesInvoice : TenantEntity
     private SalesInvoice() { }
     public SalesInvoice(Guid tenantId, SalesOrder order, string number, DateOnly dueDate) : base(tenantId)
     {
-        if (order.TenantId != tenantId || order.Status == SalesOrderStatus.Cancelled) throw new DomainException("Cannot invoice a cancelled or foreign order.");
+        if (order.TenantId != tenantId || order.Status != SalesOrderStatus.Fulfilled) throw new DomainException("A fulfilled order from this tenant is required.");
         if (dueDate < DateOnly.FromDateTime(DateTime.Now)) throw new DomainException("Invoice due date must not be in the past.");
         OrderId = order.Id;
         CustomerId = order.CustomerId;

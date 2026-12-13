@@ -58,7 +58,9 @@ public sealed class TenantService
         var items = await _organizations.PageOwnedAsync(access.TenantId, new(1, 1), cancellationToken: cancellationToken);
         var organization = items.Items.FirstOrDefault();
         if (organization is null) throw new NotFoundException("Organization not found.");
+        organization = await _organizations.GetRequiredAsync(access.TenantId, organization.Id, cancellationToken);
         organization.UpdateProfile(request.LegalName, request.CountryCode, request.WebsiteUrl);
+        if (request.DefaultCurrency is not null) organization.SetDefaultCurrency(request.DefaultCurrency);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return organization.ToDto();
     }

@@ -58,6 +58,7 @@ public sealed class EnterprisePipelineService : EnterpriseServiceBase
         var pipeline = await Required(_pipelines, a.TenantId, req.PipelineId, ct);
         var stage = await Required(_stages, a.TenantId, req.StageId, ct);
         if (!pipeline.IsActive || stage.PipelineId != pipeline.Id) throw new ConflictException("Stage does not belong to an active pipeline.");
+        var wasClosed = deal.Stage is DealStage.Won or DealStage.Lost;
         if (deal.Stage != stage.Kind)
         {
             if (stage.Kind == DealStage.Won) deal.MarkWon();
@@ -67,7 +68,7 @@ public sealed class EnterprisePipelineService : EnterpriseServiceBase
         var exists = await _positions.PageAsync(a.TenantId, new PageRequest(1, 1), x => x.DealId == deal.Id, ct);
         var position = exists.Items.FirstOrDefault();
         if (position is not null) position = await Required(_positions, a.TenantId, position.Id, ct);
-        if (position is not null && (deal.Stage is DealStage.Won or DealStage.Lost) &&
+        if (position is not null && wasClosed &&
             (position.PipelineId != pipeline.Id || position.StageId != stage.Id))
             throw new ConflictException("Closed deals cannot change pipeline position.");
         if (position is null)

@@ -10,6 +10,10 @@ internal sealed class SalesTaskConfiguration : IEntityTypeConfiguration<SalesTas
     {
         builder.ToTable("SalesTasks");
         EntityConfiguration.ConfigureTenantEntity(builder);
+        builder.Property(x => x.Priority).HasMaxLength(10).HasDefaultValue("Normal").IsRequired();
+        builder.Property(x => x.Description).HasMaxLength(2000);
+        builder.Property(x => x.Status).IsConcurrencyToken();
+
         builder.Property(x => x.Title).HasMaxLength(200).IsRequired();
         builder.Property(x => x.Status).HasConversion<int>().IsRequired();
         builder.Property(x => x.DueAt).HasColumnType("timestamp without time zone").HasConversion(new LocalDateTimeConverter());

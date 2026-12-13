@@ -1,6 +1,6 @@
-
 using Microsoft.AspNetCore.Identity.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore;
+using Npgsql;
 using SalesFlow.Application.Abstractions;
 using SalesFlow.Application.Common.Errors;
 using SalesFlow.Domain.Common;
@@ -16,54 +16,35 @@ public sealed class SalesFlowDbContext : IdentityDbContext<SalesFlowUser>, IUnit
 
     public Guid? CurrentTenantId => _currentUser.TenantId;
 
-    // Core
+    private Guid? _acceptingInvitation;
+    public DbSet<TenantInvitation> TenantInvitations => Set<TenantInvitation>();
+    public DbSet<NotificationReceipt> NotificationReceipts => Set<NotificationReceipt>();
     public DbSet<Tenant> Tenants => Set<Tenant>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<TenantMember> TenantMembers => Set<TenantMember>();
-
-    // Customers
     public DbSet<Customer> Customers => Set<Customer>();
     public DbSet<CustomerContact> CustomerContacts => Set<CustomerContact>();
-
-    // Leads & Deals
     public DbSet<Lead> Leads => Set<Lead>();
     public DbSet<Deal> Deals => Set<Deal>();
     public DbSet<DealProduct> DealProducts => Set<DealProduct>();
-
-    // Tasks & Activities
     public DbSet<SalesTask> SalesTasks => Set<SalesTask>();
     public DbSet<SalesActivity> SalesActivities => Set<SalesActivity>();
-
-    // Products
     public DbSet<Product> Products => Set<Product>();
-
-    // Quotes
+    public DbSet<StockMovement> StockMovements => Set<StockMovement>();
     public DbSet<SalesQuote> SalesQuotes => Set<SalesQuote>();
     public DbSet<SalesQuoteLine> SalesQuoteLines => Set<SalesQuoteLine>();
-
-    // Orders & Billing
     public DbSet<SalesOrder> SalesOrders => Set<SalesOrder>();
     public DbSet<SalesInvoice> SalesInvoices => Set<SalesInvoice>();
     public DbSet<SalesPayment> SalesPayments => Set<SalesPayment>();
-
-    // Pipelines
     public DbSet<CrmPipeline> CrmPipelines => Set<CrmPipeline>();
     public DbSet<CrmPipelineStage> CrmPipelineStages => Set<CrmPipelineStage>();
     public DbSet<CrmDealPipelinePosition> CrmDealPipelinePositions => Set<CrmDealPipelinePosition>();
-
-    // Notes & Tags
     public DbSet<CrmNote> CrmNotes => Set<CrmNote>();
     public DbSet<CrmTag> CrmTags => Set<CrmTag>();
     public DbSet<CrmRecordTag> CrmRecordTags => Set<CrmRecordTag>();
-
-    // Custom Fields
     public DbSet<CrmCustomFieldDefinition> CrmCustomFieldDefinitions => Set<CrmCustomFieldDefinition>();
     public DbSet<CrmCustomFieldValue> CrmCustomFieldValues => Set<CrmCustomFieldValue>();
-
-    // Sales Goals
     public DbSet<SalesGoal> SalesGoals => Set<SalesGoal>();
-
-    // Audit
     public DbSet<CrmAuditEvent> CrmAuditEvents => Set<CrmAuditEvent>();
 
     public SalesFlowDbContext(DbContextOptions<SalesFlowDbContext> options, ICurrentUser currentUser) : base(options)
@@ -77,56 +58,41 @@ public sealed class SalesFlowDbContext : IdentityDbContext<SalesFlowUser>, IUnit
 
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(SalesFlowDbContext).Assembly);
 
-        // Core
+        ConfigureFilter<TenantInvitation>(modelBuilder);
+        ConfigureFilter<NotificationReceipt>(modelBuilder);
         ConfigureFilter<Organization>(modelBuilder);
         ConfigureFilter<TenantMember>(modelBuilder);
-
-        // Customers
         ConfigureFilter<Customer>(modelBuilder);
         ConfigureFilter<CustomerContact>(modelBuilder);
-
-        // Leads & Deals
         ConfigureFilter<Lead>(modelBuilder);
         ConfigureFilter<Deal>(modelBuilder);
         ConfigureFilter<DealProduct>(modelBuilder);
-
-        // Tasks & Activities
         ConfigureFilter<SalesTask>(modelBuilder);
         ConfigureFilter<SalesActivity>(modelBuilder);
-
-        // Products
         ConfigureFilter<Product>(modelBuilder);
-
-        // Quotes
+        ConfigureFilter<StockMovement>(modelBuilder);
         ConfigureFilter<SalesQuote>(modelBuilder);
         ConfigureFilter<SalesQuoteLine>(modelBuilder);
-
-        // Orders & Billing
         ConfigureFilter<SalesOrder>(modelBuilder);
         ConfigureFilter<SalesInvoice>(modelBuilder);
         ConfigureFilter<SalesPayment>(modelBuilder);
-
-        // Pipelines
         ConfigureFilter<CrmPipeline>(modelBuilder);
         ConfigureFilter<CrmPipelineStage>(modelBuilder);
         ConfigureFilter<CrmDealPipelinePosition>(modelBuilder);
-
-        // Notes & Tags
         ConfigureFilter<CrmNote>(modelBuilder);
         ConfigureFilter<CrmTag>(modelBuilder);
         ConfigureFilter<CrmRecordTag>(modelBuilder);
-
-        // Custom Fields
         ConfigureFilter<CrmCustomFieldDefinition>(modelBuilder);
         ConfigureFilter<CrmCustomFieldValue>(modelBuilder);
-
-        // Sales Goals
         ConfigureFilter<SalesGoal>(modelBuilder);
-
-        // Audit
         ConfigureFilter<CrmAuditEvent>(modelBuilder);
 
-        // Identity
+        modelBuilder.Entity<SalesOrder>().Property(x => x.Status).IsConcurrencyToken();
+
+        modelBuilder.Entity<SalesQuote>().Property(x => x.Status).IsConcurrencyToken();
+        modelBuilder.Entity<SalesQuote>().Property(x => x.NetAmount).IsConcurrencyToken();
+        modelBuilder.Entity<SalesQuote>().Property(x => x.TaxAmount).IsConcurrencyToken();
+
         modelBuilder.Entity<SalesFlowUser>().Property(x => x.DisplayName).HasMaxLength(160);
     }
 
@@ -140,15 +106,50 @@ public sealed class SalesFlowDbContext : IdentityDbContext<SalesFlowUser>, IUnit
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         VerifyTenantWrites();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+
+        try
+        {
+            return base.SaveChanges(acceptAllChangesOnSuccess);
+        }
+        catch (DbUpdateConcurrencyException ex) when (IsCommercialConcurrency(ex))
+        {
+            throw new ConflictException("The record was changed by another operation. Refresh and try again.");
+        }
+        catch (DbUpdateException ex) when (IsKnownUniqueViolation(ex))
+        {
+            throw new ConflictException("The record or operation already exists.");
+        }
     }
 
-    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default) => SaveChangesAsync(true, cancellationToken);
+    public override Task<int> SaveChangesAsync(CancellationToken cancellationToken = default)
+        => SaveChangesAsync(true, cancellationToken);
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         VerifyTenantWrites();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+
+        try
+        {
+            return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException ex) when (IsCommercialConcurrency(ex))
+        {
+            throw new ConflictException("The record was changed by another operation. Refresh and try again.");
+        }
+        catch (DbUpdateException ex) when (IsKnownUniqueViolation(ex))
+        {
+            throw new ConflictException("The record or operation already exists.");
+        }
+    }
+
+    private static bool IsCommercialConcurrency(DbUpdateConcurrencyException exception)
+        => exception.Entries.Any(x => x.Entity is Product or SalesOrder or SalesQuote or SalesInvoice or Lead or Deal or SalesTask or TenantMember or TenantInvitation);
+
+    private static bool IsKnownUniqueViolation(DbUpdateException exception)
+    {
+        return exception.InnerException is PostgresException postgres &&
+               postgres.SqlState == PostgresErrorCodes.UniqueViolation &&
+               postgres.ConstraintName is not null;
     }
 
     private void VerifyTenantWrites()
@@ -165,13 +166,21 @@ public sealed class SalesFlowDbContext : IdentityDbContext<SalesFlowUser>, IUnit
 
         if (tenantEntries.Length == 0 && dataEntries.Length == 0) return;
 
+        if (dataEntries.Any(x => x.Entity is StockMovement && x.State != EntityState.Added))
+            throw new ForbiddenException("Stock movement history cannot be modified or deleted.");
+
+        if (_acceptingInvitation is Guid invitationId && tenantEntries.Length == 0 && dataEntries.Length == 2)
+        {
+            var invitation = dataEntries.SingleOrDefault(x => x.Entity is TenantInvitation && x.State == EntityState.Modified)?.Entity as TenantInvitation;
+            var member = dataEntries.SingleOrDefault(x => x.Entity is TenantMember && x.State == EntityState.Added)?.Entity as TenantMember;
+            if (invitation?.Id == invitationId && invitation.AcceptedAt.HasValue && member?.TenantId == invitation.TenantId && member.Role == invitation.Role && member.IdentityUserId == _currentUser.UserId) return;
+        }
+        if (IsValidOnboarding(tenantEntries, dataEntries)) return;
+
         var selectedTenantId = _currentUser.TenantId;
 
         if (selectedTenantId is null || selectedTenantId == Guid.Empty)
-        {
-            if (!IsValidOnboarding(tenantEntries, dataEntries)) throw new ForbiddenException("A selected tenant is required for CRM writes.");
-            return;
-        }
+            throw new ForbiddenException("A selected tenant is required for CRM writes.");
 
         if (tenantEntries.Any(x => x.State == EntityState.Added || x.Entity.Id != selectedTenantId.Value))
             throw new ForbiddenException("Cannot modify another tenant.");
@@ -188,11 +197,32 @@ public sealed class SalesFlowDbContext : IdentityDbContext<SalesFlowUser>, IUnit
         }
     }
 
+    public async Task<Guid> AcceptInvitationAsync(string tokenHash, CancellationToken ct)
+    {
+        var userId = _currentUser.UserId;
+        if (string.IsNullOrWhiteSpace(userId)) throw new UnauthorizedAccessException();
+        var email = await Users.AsNoTracking().Where(x => x.Id == userId).Select(x => x.Email).SingleOrDefaultAsync(ct);
+        var invitation = await TenantInvitations.IgnoreQueryFilters().SingleOrDefaultAsync(x => x.TokenHash == tokenHash, ct);
+        if (invitation is null || !string.Equals(invitation.Email, email, StringComparison.OrdinalIgnoreCase)) throw new ForbiddenException("Invitation is invalid or belongs to another account.");
+        if (invitation.RevokedAt.HasValue || invitation.AcceptedAt.HasValue || invitation.ExpiresAt <= DateTimeOffset.UtcNow) throw new ConflictException("Invitation expired or already used.");
+        var tenant = await Tenants.AsNoTracking().SingleOrDefaultAsync(x => x.Id == invitation.TenantId && x.Status == TenantStatus.Active, ct);
+        var issuer = await TenantMembers.IgnoreQueryFilters().AsNoTracking().SingleOrDefaultAsync(x => x.TenantId == invitation.TenantId && x.Id == invitation.IssuerMemberId && x.IsActive, ct);
+        if (tenant is null || issuer is null || (issuer.Role != MemberRole.Owner && (issuer.Role != MemberRole.Admin || invitation.Role == MemberRole.Admin))) throw new ForbiddenException("Invitation issuer is no longer authorized.");
+        if (await TenantMembers.IgnoreQueryFilters().AnyAsync(x => x.TenantId == invitation.TenantId && x.IdentityUserId == userId, ct)) throw new ConflictException("You already have a membership in this workspace.");
+        invitation.Accept();
+        TenantMembers.Add(new TenantMember(invitation.TenantId, userId, invitation.Role));
+        _acceptingInvitation = invitation.Id;
+        try { await SaveChangesAsync(ct); }
+        finally { _acceptingInvitation = null; }
+        return invitation.TenantId;
+    }
+
     private bool IsValidOnboarding(
         Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<Tenant>[] tenants,
         Microsoft.EntityFrameworkCore.ChangeTracking.EntityEntry<TenantEntity>[] entries)
     {
-        if (string.IsNullOrWhiteSpace(_currentUser.UserId) || tenants.Length != 1 || tenants[0].State != EntityState.Added || entries.Length != 2) return false;
+        if (string.IsNullOrWhiteSpace(_currentUser.UserId) || tenants.Length != 1 || tenants[0].State != EntityState.Added || entries.Length != 2)
+            return false;
 
         var tenant = tenants[0].Entity;
 

@@ -12,6 +12,22 @@ public sealed class SalesTask : TenantEntity
     public SalesTaskStatus Status { get; private set; }
     public DateTime? CompletedAt { get; private set; }
 
+    public string Priority { get; private set; } = "Normal";
+    public string? Description { get; private set; }
+
+    public void UpdateDetails(string title, Guid? assignedMemberId, DateTime? dueAt, string priority, string? description)
+    {
+        EnsureOpen();
+        ValidateLocal(dueAt);
+        if (priority is not ("Low" or "Normal" or "High")) throw new DomainException("Invalid priority.");
+        Title = DomainRules.Required(title, nameof(Title), 200);
+        AssignedMemberId = assignedMemberId;
+        DueAt = dueAt;
+        Priority = priority;
+        Description = DomainRules.Optional(description, nameof(Description), 2000);
+        Touch();
+    }
+
     private SalesTask() { }
 
     public SalesTask(Guid tenantId, string title, Guid? assignedMemberId = null, DateTime? dueAt = null) : base(tenantId)

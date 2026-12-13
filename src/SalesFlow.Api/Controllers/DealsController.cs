@@ -20,6 +20,9 @@ public sealed class DealsController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct) => Ok(await _service.GetAsync(id, ct));
 
+    [HttpPut("{id:guid}") ]
+    public async Task<IActionResult> Update(Guid id, UpdateDealRequest request, CancellationToken ct) => Ok(await _service.UpdateAsync(id, request, ct));
+
     [HttpPost]
     public async Task<IActionResult> Create(CreateDealRequest request, CancellationToken ct) => StatusCode(201, await _service.CreateAsync(request, ct));
 
@@ -34,6 +37,9 @@ public sealed class DealsController : ControllerBase
 
     [HttpPatch("{id:guid}/won")]
     public async Task<IActionResult> Won(Guid id, CancellationToken ct) => Ok(await _service.MarkWonAsync(id, ct));
+
+    [HttpPost("{id:guid}/lose")]
+    public async Task<IActionResult> Lose(Guid id, LoseDealRequest request, CancellationToken ct) => Ok(await _service.LoseAsync(id, request, ct));
 
     [HttpPatch("{id:guid}/lost")]
     public async Task<IActionResult> Lost(Guid id, CancellationToken ct) => Ok(await _service.MarkLostAsync(id, ct));

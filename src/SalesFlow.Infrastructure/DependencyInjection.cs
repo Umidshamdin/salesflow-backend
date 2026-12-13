@@ -8,6 +8,7 @@ using SalesFlow.Application.Features.Activities;
 using SalesFlow.Application.Features.Customers;
 using SalesFlow.Application.Features.Deals;
 using SalesFlow.Application.Features.Enterprise;
+using SalesFlow.Application.Features.Inventory;
 using SalesFlow.Application.Features.Leads;
 using SalesFlow.Application.Features.Members;
 using SalesFlow.Application.Features.Products;
@@ -16,8 +17,8 @@ using SalesFlow.Application.Features.Tenants;
 using SalesFlow.Application.Security;
 using SalesFlow.Infrastructure.Identity;
 using SalesFlow.Infrastructure.Persistence;
-using SalesFlow.Infrastructure.Persistence.Repositories;
 using SalesFlow.Infrastructure.Persistence.Reports;
+using SalesFlow.Infrastructure.Persistence.Repositories;
 
 namespace SalesFlow.Infrastructure;
 
@@ -59,6 +60,8 @@ public static class DependencyInjection
         services.AddScoped<DealService>();
         services.AddScoped<TaskService>();
         services.AddScoped<ActivityService>();
+
+        services.AddScoped<InventoryService>();
 
         // Product Services
         services.AddScoped<IProductService, ProductService>();

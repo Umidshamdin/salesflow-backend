@@ -45,6 +45,7 @@ internal sealed class SalesQuoteConfiguration : IEntityTypeConfiguration<SalesQu
         b.Property(x => x.Status).HasConversion<int>().IsConcurrencyToken();
         b.Property(x => x.NetAmount).HasPrecision(18, 2).IsConcurrencyToken();
         b.Property(x => x.TaxAmount).HasPrecision(18, 2);
+        b.Property(x => x.Version).HasDefaultValue(Guid.Empty).IsConcurrencyToken();
         b.Ignore(x => x.TotalAmount);
         b.HasIndex(x => new { x.TenantId, x.Number }).IsUnique();
         b.HasIndex(x => new { x.TenantId, x.DealId, x.Status });

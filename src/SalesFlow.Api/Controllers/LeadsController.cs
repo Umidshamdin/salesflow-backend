@@ -20,6 +20,9 @@ public sealed class LeadsController : ControllerBase
     [HttpGet("{id:guid}")]
     public async Task<IActionResult> Get(Guid id, CancellationToken ct) => Ok(await _service.GetAsync(id, ct));
 
+    [HttpPut("{id:guid}") ]
+    public async Task<IActionResult> Update(Guid id, CreateLeadRequest request, CancellationToken ct) => Ok(await _service.UpdateAsync(id, request, ct));
+
     [HttpPost]
     public async Task<IActionResult> Create(CreateLeadRequest request, CancellationToken ct) => StatusCode(201, await _service.CreateAsync(request, ct));
 

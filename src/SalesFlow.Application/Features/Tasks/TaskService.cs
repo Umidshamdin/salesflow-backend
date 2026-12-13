@@ -47,11 +47,26 @@ public sealed class TaskService
         if (request is null) throw new ValidationException("Request is required.");
         var access = await _guard.RequireAsync(cancellationToken);
         if (request.AssignedMemberId.HasValue) await EnsureActiveMemberAsync(access.TenantId, request.AssignedMemberId.Value, cancellationToken);
-        var task = new SalesTask(access.TenantId, request.Title, request.AssignedMemberId, request.DueAt);
+        if (access.Role == MemberRole.Sales && request.AssignedMemberId.HasValue && request.AssignedMemberId != access.MemberId) throw new ForbiddenException("Cannot assign another employee.");
+        var task = new SalesTask(access.TenantId, request.Title, request.AssignedMemberId ?? (access.Role == MemberRole.Sales ? access.MemberId : (Guid?)null), AsLocal(request.DueAt));
+        task.UpdateDetails(request.Title, task.AssignedMemberId, AsLocal(request.DueAt), request.Priority, request.Description);
         await _tasks.AddAsync(task, cancellationToken);
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return task.ToDto();
     }
+
+    public async Task<TaskDto> UpdateAsync(Guid id, CreateTaskRequest request, CancellationToken ct)
+    {
+        var access = await _guard.RequireAsync(ct);
+        var task = await _tasks.GetRequiredAsync(access.TenantId, id, ct);
+        if (access.Role == MemberRole.Sales && (task.AssignedMemberId != access.MemberId || request.AssignedMemberId != access.MemberId)) throw new ForbiddenException("Only assigned tasks can be edited.");
+        if (request.AssignedMemberId is Guid memberId && memberId != task.AssignedMemberId) await EnsureActiveMemberAsync(access.TenantId, memberId, ct);
+        task.UpdateDetails(request.Title, request.AssignedMemberId, AsLocal(request.DueAt), request.Priority, request.Description);
+        await _unitOfWork.SaveChangesAsync(ct);
+        return task.ToDto();
+    }
+
+    private static DateTime? AsLocal(DateTime? value) => value.HasValue ? (value.Value.Kind == DateTimeKind.Unspecified ? DateTime.SpecifyKind(value.Value, DateTimeKind.Local) : value.Value.ToLocalTime()) : null;
 
     public async Task<TaskDto> AssignAsync(Guid id, AssignTaskRequest request, CancellationToken cancellationToken = default)
     {
@@ -69,7 +84,8 @@ public sealed class TaskService
         if (request is null) throw new ValidationException("Request is required.");
         var access = await _guard.RequireAsync(cancellationToken);
         var task = await _tasks.GetRequiredAsync(access.TenantId, id, cancellationToken);
-        task.SetDueDate(request.DueAt);
+        if (access.Role == MemberRole.Sales && task.AssignedMemberId != access.MemberId) throw new ForbiddenException("Only assigned tasks can be edited.");
+        task.SetDueDate(AsLocal(request.DueAt));
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return task.ToDto();
     }

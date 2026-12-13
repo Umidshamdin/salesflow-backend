@@ -9,6 +9,9 @@ public sealed class Organization : TenantEntity
     public string? CountryCode { get; private set; }
     public string? WebsiteUrl { get; private set; }
 
+    public string DefaultCurrency { get; private set; } = "AZN";
+    public void SetDefaultCurrency(string currency) { DefaultCurrency = DomainRules.Currency(currency); Touch(); }
+
     private Organization() { }
 
     public Organization(Guid tenantId, string legalName, string? countryCode = null, string? websiteUrl = null) : base(tenantId)

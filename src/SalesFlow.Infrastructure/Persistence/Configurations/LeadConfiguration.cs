@@ -10,6 +10,13 @@ internal sealed class LeadConfiguration : IEntityTypeConfiguration<Lead>
     {
         builder.ToTable("Leads");
         EntityConfiguration.ConfigureTenantEntity(builder);
+        builder.Property(x => x.Phone).HasMaxLength(40);
+        builder.Property(x => x.Source).HasMaxLength(120);
+        builder.Property(x => x.Priority).HasMaxLength(10).HasDefaultValue("Normal").IsRequired();
+        builder.Property(x => x.Note).HasMaxLength(2000);
+        builder.Property(x => x.Status).IsConcurrencyToken();
+        builder.HasOne<TenantMember>().WithMany().HasForeignKey(x => new { x.TenantId, x.AssignedMemberId }).HasPrincipalKey(x => new { x.TenantId, x.Id }).OnDelete(DeleteBehavior.Restrict);
+
         builder.Property(x => x.FullName).HasMaxLength(160).IsRequired();
         builder.Property(x => x.Email).HasMaxLength(254);
         builder.Property(x => x.CompanyName).HasMaxLength(200);

@@ -28,10 +28,24 @@ public sealed class MemberService
 
     public async Task<PagedResult<MemberDto>> ListAsync(PageRequest page, bool? active = null, CancellationToken cancellationToken = default)
     {
-        var access = await _guard.RequireAsync(cancellationToken, MemberRole.Owner, MemberRole.Admin, MemberRole.Manager);
+        var access = await _guard.RequireAsync(cancellationToken);
         Expression<Func<TenantMember, bool>> filter = x => !active.HasValue || x.IsActive == active.Value;
         var result = await _members.PageOwnedAsync(access.TenantId, page, filter, cancellationToken);
-        return result.Map(x => x.ToDto());
+        var items = new List<MemberDto>();
+        foreach (var member in result.Items)
+        {
+            var identity = await _identities.FindAsync(member.IdentityUserId, cancellationToken);
+            items.Add(member.ToDto() with { DisplayName = identity?.DisplayName, Email = access.Role is MemberRole.Owner or MemberRole.Admin or MemberRole.Manager ? identity?.Email : null });
+        }
+        return new PagedResult<MemberDto>(items, result.Page, result.PageSize, result.TotalCount);
+    }
+
+    public async Task<MemberDto> AddByEmailAsync(AddMemberByEmailRequest request, CancellationToken ct)
+    {
+        await _guard.RequireAsync(ct, MemberRole.Owner, MemberRole.Admin);
+        var email = RequestRules.Required(request.Email, nameof(request.Email));
+        var identity = await _identities.FindByEmailAsync(email, ct) ?? throw new NotFoundException("No registered account with this email.");
+        return await AddExistingUserAsync(new AddMemberRequest(identity.Id, request.Role), ct);
     }
 
     public async Task<MemberDto> AddExistingUserAsync(AddMemberRequest request, CancellationToken cancellationToken = default)

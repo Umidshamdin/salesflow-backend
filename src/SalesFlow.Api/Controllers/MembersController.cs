@@ -17,6 +17,9 @@ public sealed class MembersController : ControllerBase
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] int page = 1, [FromQuery] int pageSize = 20, [FromQuery] bool? active = null, CancellationToken ct = default) => Ok(await _service.ListAsync(new PageRequest(page, pageSize), active, ct));
 
+    [HttpPost("by-email")]
+    public async Task<IActionResult> AddByEmail(AddMemberByEmailRequest request, CancellationToken ct) => StatusCode(201, await _service.AddByEmailAsync(request, ct));
+
     [HttpPost]
     public async Task<IActionResult> Add(AddMemberRequest request, CancellationToken ct) => StatusCode(201, await _service.AddExistingUserAsync(request, ct));
 
